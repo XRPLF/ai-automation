@@ -1,6 +1,7 @@
 {
   "jobs": [
     {
+      "name": "copilot-review-bot-xrplf-rippled",
       "repo": "XRPLF/xrpld",
       "ticks_per_hour": 3,
       "expected_open_prs": 300,
