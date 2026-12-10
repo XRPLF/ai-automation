@@ -507,7 +507,7 @@ rc=0
 env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
     FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE=registry/crb@sha256:abc \
     PROJECT=xrplf-automation REGION=us-central1 BUCKET=state-bucket \
-    "${BASH}" "${DEPLOY}" XRPLF/rippled "${DEPLOY_DIR}/jobs.json" \
+    "${BASH}" "${DEPLOY}" XRPLF/xrpld "${DEPLOY_DIR}/jobs.json" \
     >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
 LAST_LOG="${ROOT}/out.log"
 assert_eq "exit status is 0" 0 "${rc}"
