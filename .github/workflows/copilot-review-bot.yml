@@ -126,7 +126,7 @@ jobs:
           # and no GCP. The reason is asserted, not just the event, because the
           # prerequisite check also fatals with run.fatal and exit 2 - so without it
           # this passes for an image missing jq, flock and timeout alike.
-          out="$(docker run --rm --network none -e REPO=XRPLF/rippled \
+          out="$(docker run --rm --network none -e REPO=XRPLF/xrpld \
               copilot-review-bot:ci 2>/dev/null)" && rc=0 || rc=$?
           printf '%s\n' "${out}"
           [[ "${rc}" == 2 ]] || { echo "expected exit 2, got ${rc}" >&2; exit 1; }

@@ -57,7 +57,7 @@ run() {
         HOME="${ROOT}" \
         BOT="${STUB}" \
         GH_TOKEN=stub-token \
-        REPO=XRPLF/rippled \
+        REPO=XRPLF/xrpld \
         ${RUN_ENV[@]+"${RUN_ENV[@]}"} \
         "${BASH}" "${ENTRYPOINT}" "$@" >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
     LAST_LOG="${ROOT}/out.log"
