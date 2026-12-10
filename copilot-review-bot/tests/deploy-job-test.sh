@@ -65,7 +65,7 @@ cat >"${JOBS}" <<'JSON'
 {
   "jobs": [
     {
-      "repo": "XRPLF/rippled",
+      "repo": "XRPLF/xrpld",
       "ticks_per_hour": 4,
       "offset_minutes": 3,
       "expected_open_prs": 300,
@@ -119,11 +119,11 @@ calls_matching() { # <pattern>
 # ===========================================================================
 printf '\n== a job that does not exist yet is created, not updated ==\n'
 rm -f "${ROOT}/exists-run" "${ROOT}/exists-scheduler"
-deploy XRPLF/rippled
+deploy XRPLF/xrpld
 assert_eq "exit status is 0" 0 "${rc}"
-assert_eq "the Cloud Run job was created" 1 "$(calls_matching '^run jobs create copilot-review-bot-xrplf-rippled ')"
+assert_eq "the Cloud Run job was created" 1 "$(calls_matching '^run jobs create copilot-review-bot-xrplf-xrpld ')"
 assert_eq "and not updated" 0 "$(calls_matching '^run jobs update ')"
-assert_eq "the scheduler job was created" 1 "$(calls_matching '^scheduler jobs create http copilot-review-bot-xrplf-rippled-tick ')"
+assert_eq "the scheduler job was created" 1 "$(calls_matching '^scheduler jobs create http copilot-review-bot-xrplf-xrpld-tick ')"
 assert_eq "and not updated" 0 "$(calls_matching '^scheduler jobs update ')"
 
 # ===========================================================================
@@ -131,11 +131,11 @@ printf '\n== a job that exists is updated, not created ==\n'
 # Both verbs are needed because create fails on an existing job and update fails on
 # a missing one, so picking the wrong one breaks every push after the first.
 touch "${ROOT}/exists-run" "${ROOT}/exists-scheduler"
-deploy XRPLF/rippled
+deploy XRPLF/xrpld
 assert_eq "exit status is 0" 0 "${rc}"
-assert_eq "the Cloud Run job was updated" 1 "$(calls_matching '^run jobs update copilot-review-bot-xrplf-rippled ')"
+assert_eq "the Cloud Run job was updated" 1 "$(calls_matching '^run jobs update copilot-review-bot-xrplf-xrpld ')"
 assert_eq "and not created" 0 "$(calls_matching '^run jobs create ')"
-assert_eq "the scheduler job was updated" 1 "$(calls_matching '^scheduler jobs update http copilot-review-bot-xrplf-rippled-tick ')"
+assert_eq "the scheduler job was updated" 1 "$(calls_matching '^scheduler jobs update http copilot-review-bot-xrplf-xrpld-tick ')"
 
 # ===========================================================================
 printf '\n== the two halves are decided independently ==\n'
@@ -143,7 +143,7 @@ printf '\n== the two halves are decided independently ==\n'
 # happen. Deciding both from one describe would then take the wrong verb for one.
 rm -f "${ROOT}/exists-scheduler"
 touch "${ROOT}/exists-run"
-deploy XRPLF/rippled
+deploy XRPLF/xrpld
 assert_eq "exit status is 0" 0 "${rc}"
 assert_eq "the job was updated" 1 "$(calls_matching '^run jobs update ')"
 assert_eq "but the tick was created" 1 "$(calls_matching '^scheduler jobs create http ')"
@@ -154,8 +154,8 @@ printf '\n== the environment carries the repo and the shared state root ==\n'
 # the markers under <owner>/<name> itself. A prefix here would nest that inside a second
 # one chosen by hand, which is the thing the repository-derived path exists to avoid.
 rm -f "${ROOT}/exists-run" "${ROOT}/exists-scheduler"
-deploy XRPLF/rippled
-assert_eq "REPO names the one repo" 1 "$(calls_matching 'REPO=XRPLF/rippled@')"
+deploy XRPLF/xrpld
+assert_eq "REPO names the one repo" 1 "$(calls_matching 'REPO=XRPLF/xrpld@')"
 assert_eq "STATE_DIR is the bucket root" 1 \
     "$(calls_matching 'STATE_DIR=gs://state-bucket@')"
 assert_eq "the image is the pinned one" 1 "$(calls_matching '--image registry/copilot-review-bot:sha123')"
@@ -175,11 +175,11 @@ printf '\n== the env list uses a delimiter that cannot appear in a value ==\n'
 # relied on being absent, because nothing about a value's contents is this script's to
 # assume.
 assert_eq "a custom delimiter is declared" 1 "$(calls_matching '--set-env-vars \^@\^')"
-assert_eq "no comma separates the pairs" 0 "$(calls_matching 'REPO=XRPLF/rippled,')"
+assert_eq "no comma separates the pairs" 0 "$(calls_matching 'REPO=XRPLF/xrpld,')"
 
 # ===========================================================================
 printf '\n== defaults apply, and every one of them can be overridden ==\n'
-deploy XRPLF/rippled
+deploy XRPLF/xrpld
 assert_eq "DRY_RUN defaults to false" 1 "$(calls_matching 'DRY_RUN=false@')"
 assert_eq "VERBOSE defaults to true" 1 "$(calls_matching 'VERBOSE=true@')"
 assert_eq "the cap defaults from the file" 1 "$(calls_matching 'MAX_REQUESTS_PER_RUN=25@')"
@@ -217,7 +217,7 @@ printf '\n== the tick is written before the job, so a half-deploy is loud ==\n'
 # other. A tick whose job does not exist fails on its next firing; a job with no tick
 # never runs and nobody notices. Only one of those two half-states reports itself.
 rm -f "${ROOT}/exists-run" "${ROOT}/exists-scheduler"
-deploy XRPLF/rippled
+deploy XRPLF/xrpld
 assert_eq "the scheduler call comes first" "scheduler" \
     "$(awk 'NR == 1 {print $1}' "${ROOT}/calls.log")"
 
@@ -231,7 +231,7 @@ jq '{jobs: [.jobs[0], .jobs[0]]}' "${JOBS}" >"${dup}"
 rc=0
 env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
     FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE=i PROJECT=p REGION=r BUCKET=b \
-    "${BASH}" "${DEPLOY}" XRPLF/rippled "${dup}" \
+    "${BASH}" "${DEPLOY}" XRPLF/xrpld "${dup}" \
     >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
 assert_eq "exit status is 2, not jq's own" 2 "${rc}"
 assert_eq "no gcloud call was made" 0 "$(wc -l <"${ROOT}/calls.log" | tr -d ' ')"
@@ -248,7 +248,7 @@ for bad in yes 1 True TRUE on; do
     rc=0
     env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
         FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE=i PROJECT=p REGION=r BUCKET=b \
-        "${BASH}" "${DEPLOY}" XRPLF/rippled "${badbool}" \
+        "${BASH}" "${DEPLOY}" XRPLF/xrpld "${badbool}" \
         >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
     assert_eq "dry_run '${bad}' is exit 2" 2 "${rc}"
     assert_eq "dry_run '${bad}' makes no call" 0 "$(wc -l <"${ROOT}/calls.log" | tr -d ' ')"
@@ -285,7 +285,7 @@ for spec in ticks_per_hour max_requests_per_run expected_open_prs; do
     rc=0
     env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
         FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE=i PROJECT=p REGION=r BUCKET=b \
-        "${BASH}" "${DEPLOY}" XRPLF/rippled "${stripped}" \
+        "${BASH}" "${DEPLOY}" XRPLF/xrpld "${stripped}" \
         >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
     assert_eq "a missing ${spec} is exit 2" 2 "${rc}"
     # Named by the field, not by the variable: "missing ticks" sends a reader looking for a
@@ -301,7 +301,7 @@ for missing in IMAGE PROJECT REGION BUCKET; do
     env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
         FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" \
         IMAGE=i PROJECT=p REGION=r BUCKET=b "${missing}=" \
-        "${BASH}" "${DEPLOY}" XRPLF/rippled "${JOBS}" \
+        "${BASH}" "${DEPLOY}" XRPLF/xrpld "${JOBS}" \
         >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
     assert_eq "${missing} unset is exit 2" 2 "${rc}"
     assert_eq "${missing} unset makes no call" 0 "$(wc -l <"${ROOT}/calls.log" | tr -d ' ')"
@@ -333,11 +333,11 @@ jq '{jobs: [.jobs[0]]}' "${JOBS}" >"${one}"
 budget "${one}"
 assert_eq "exit status is 0" 0 "${rc}"
 assert_eq "the arithmetic is per-job and exact" "4 729 2916" \
-    "$(budget_row copilot-review-bot-xrplf-rippled)"
+    "$(budget_row copilot-review-bot-xrplf-xrpld)"
 assert_contains "and the percentage of quota" "58%" "$(cat "${ROOT}/budget.log")"
 
 printf '\n== a second big repo on the same token is refused ==\n'
-# The failure this whole script exists for. Two rippled-sized repos on */15 is
+# The failure this whole script exists for. Two xrpld-sized repos on */15 is
 # 5424 points an hour against a 5000 quota, and the symptom in production is reads
 # failing part way through a run with PRs skipped and nothing saying so.
 two="${ROOT}/two.json"
@@ -385,7 +385,7 @@ for want in 1 2 3 4 5 6 10 12 15 20 30 60; do
         '{jobs: [(.jobs[0] | .ticks_per_hour = $t | .offset_minutes = 0)]}' "${JOBS}" >"${ok}"
     budget "${ok}"
     assert_eq "${want} ticks an hour is counted as ${want}" "${want} 729 $((729 * want))" \
-        "$(budget_row copilot-review-bot-xrplf-rippled)"
+        "$(budget_row copilot-review-bot-xrplf-xrpld)"
     assert_eq "and its cron lists ${want} minute(s)" "${want}" \
         "$(sed -n 's/.*  \([0-9,]*\) \* \* \* \*.*/\1/p' "${ROOT}/budget.log" | head -1 | awk -F, '{print NF}')"
 done
@@ -431,7 +431,7 @@ for spec in \
     'duplicate repo:{jobs: [.jobs[0], (.jobs[0] | .name = "copilot-review-bot-b")]}' \
     'name without the required prefix:.jobs[0].name = "bot-clio"' \
     'missing max_requests_per_run:del(.jobs[0].max_requests_per_run)' \
-    'repo that is not owner/name:.jobs[0].repo = "rippled"' \
+    'repo that is not owner/name:.jobs[0].repo = "xrpld"' \
     'an @ in a value:.jobs[0].schedule = "a@DRY_RUN=true"' \
     'dry_run that is not a boolean:.jobs[0].dry_run = "yes"' \
     'run_deadline_seconds above task_timeout:.jobs[0].run_deadline_seconds = 1200' \

@@ -3001,7 +3001,7 @@ fi
         reason=no_repos
     usage 2
 }
-# Shape-checked before the split, so "/rippled" and "XRPLF/" - one slash each, and so
+# Shape-checked before the split, so "/xrpld" and "XRPLF/" - one slash each, and so
 # past a slash count - cannot reach GitHub as an empty owner or name. Fatal rather than
 # a per-repo skip: one process watches one repository, so there is nothing left to fall
 # back to and this is the same class of mistake as naming none at all.

@@ -157,7 +157,7 @@ STUB
 # markers for the one repo every scenario here runs against live this far below
 # ${STATE_DIR}. Named once, so a case that plants or inspects a state file says which
 # file rather than restating the layout.
-STATE_SUB="XRPLF/rippled"
+STATE_SUB="XRPLF/xrpld"
 
 # scenario <name> -> creates ${ROOT}/<name>, echoes the path, sets ${current}
 scenario() {
@@ -255,7 +255,7 @@ run() {
         LOG_FORMAT=json \
         "${BASE_ENV[@]}" \
         ${RUN_ENV[@]+"${RUN_ENV[@]}"} \
-        "${BASH_BIN}" "${BOT}" --repo XRPLF/rippled "$@" >"${d}/out.log" 2>&1 || rc=$?
+        "${BASH_BIN}" "${BOT}" --repo XRPLF/xrpld "$@" >"${d}/out.log" 2>&1 || rc=$?
     LAST_LOG="${d}/out.log"
     RUN_ENV=()
 }
@@ -585,7 +585,7 @@ pr_fresh "${d}" pr-801.json
 run "${d}"
 assert_eq "first run files the request" 1 "$(calls "${d}/calls.log" request)"
 assert_eq "the marker was stored" "head1" \
-    "$(jq -r '."XRPLF/rippled#801".head // "missing"' "${d}/state/${STATE_SUB}/requested.json" 2>/dev/null)"
+    "$(jq -r '."XRPLF/xrpld#801".head // "missing"' "${d}/state/${STATE_SUB}/requested.json" 2>/dev/null)"
 run "${d}" -v
 assert_eq "second run files nothing" 0 "$(calls "${d}/calls.log" request)"
 assert_eq "and says why" 1 "$(events "${d}/out.log" '.event=="pr.skipped" and .reason=="already_requested"')"
@@ -702,7 +702,7 @@ assert_eq "it was attributed to the mention" 1 \
     "$(events "${d}/out.log" '.event=="review.requested" and .trigger=="mention"')"
 assert_eq "no ERROR was logged" 0 "$(events "${d}/out.log" '.severity=="ERROR"')"
 assert_eq "the marker records the head commit" "head1" \
-    "$(jq -r '.["XRPLF/rippled#201"].head' "${d}/state/${STATE_SUB}/requested.json")"
+    "$(jq -r '.["XRPLF/xrpld#201"].head' "${d}/state/${STATE_SUB}/requested.json")"
 assert_log_shape "${d}/out.log" "mention_ok"
 
 # ===========================================================================
@@ -994,7 +994,7 @@ done
 printf '\n== a repo with an empty owner or name is refused, not queried ==\n'
 # It is a fatal rather than a skip because the state path is derived from the
 # two halves, so there is nothing this run could go on to do.
-for bad_repo in /rippled XRPLF/ a/b/c 'not-a-repo'; do
+for bad_repo in /xrpld XRPLF/ a/b/c 'not-a-repo'; do
     d="$(scenario "badrepo_$(printf '%s' "${bad_repo}" | tr -cd '[:alnum:]')")"
     page "${d}" first "" 506
     pr_fresh "${d}" pr-506.json
@@ -1074,8 +1074,8 @@ for label in flag env_overridden; do
     d="$(scenario "lastwins_${label}")"
     page "${d}" first ""
     case "${label}" in
-        flag) repo_args=(--repo XRPLF/clio --repo XRPLF/rippled) ;;
-        env_overridden) repo_args=(--repo XRPLF/rippled) ;;
+        flag) repo_args=(--repo XRPLF/clio --repo XRPLF/xrpld) ;;
+        env_overridden) repo_args=(--repo XRPLF/xrpld) ;;
     esac
     : >"${d}/calls.log"
     rc=0
@@ -1087,7 +1087,7 @@ for label in flag env_overridden; do
     LAST_LOG="${d}/out.log"
     assert_eq "${label}: exit status is 0" 0 "${rc}"
     assert_eq "${label}: the last repo named is the one watched" 1 \
-        "$(events "${d}/out.log" '.event=="run.start" and .repo=="XRPLF/rippled"')"
+        "$(events "${d}/out.log" '.event=="run.start" and .repo=="XRPLF/xrpld"')"
     assert_eq "${label}: and the one it replaced is not mentioned" 0 \
         "$(events "${d}/out.log" '.repo=="XRPLF/clio"')"
     # The state path comes from the same value, so a repo that won the parse but lost
@@ -1105,12 +1105,12 @@ rc=0
 env -i PATH="${d}/bin:${TOOL_PATH}:/usr/bin:/bin" HOME="${d}" FAKE_DIR="${d}" \
     "${BASE_ENV[@]}" \
     GH_TOKEN=stub-token STATE_DIR="${d}/state" SLEEP_BETWEEN_MUTATIONS=0 \
-    LOG_FORMAT=json REPO=XRPLF/rippled \
+    LOG_FORMAT=json REPO=XRPLF/xrpld \
     "${BASH_BIN}" "${BOT}" >"${d}/out.log" 2>&1 || rc=$?
 LAST_LOG="${d}/out.log"
 assert_eq "exit status is 0" 0 "${rc}"
 assert_eq "run.start names the one repo" 1 \
-    "$(events "${d}/out.log" '.event=="run.start" and .repo=="XRPLF/rippled"')"
+    "$(events "${d}/out.log" '.event=="run.start" and .repo=="XRPLF/xrpld"')"
 assert_eq "and it did the work" 1 "$(calls "${d}/calls.log" request)"
 
 # ===========================================================================
@@ -1370,7 +1370,7 @@ rc=0
 env -i PATH="${d}/bin:${d}/onlybin" HOME="${d}" FAKE_DIR="${d}" \
     "${BASE_ENV[@]}" \
     GH_TOKEN=stub-token STATE_DIR="${d}/state" LOG_FORMAT=json \
-    "${BASH_BIN}" "${BOT}" --repo XRPLF/rippled >"${d}/out.log" 2>&1 || rc=$?
+    "${BASH_BIN}" "${BOT}" --repo XRPLF/xrpld >"${d}/out.log" 2>&1 || rc=$?
 assert_eq "exit status is 2" 2 "${rc}"
 assert_eq "the missing programs are listed" 1 \
     "$(events "${d}/out.log" '.event=="run.fatal" and .reason=="missing_prerequisites"')"
@@ -1522,7 +1522,7 @@ pr_fresh "${d}" pr-any.json
 env -i PATH="${d}/bin:${TOOL_PATH}:/usr/bin:/bin" HOME="${d}" FAKE_DIR="${d}" \
     "${BASE_ENV[@]}" \
     GH_TOKEN=stub-token STATE_DIR="${d}/state" SLEEP_BETWEEN_MUTATIONS=2 LOG_FORMAT=json \
-    "${BASH_BIN}" "${BOT}" --repo XRPLF/rippled >"${d}/out.log" 2>&1 &
+    "${BASH_BIN}" "${BOT}" --repo XRPLF/xrpld >"${d}/out.log" 2>&1 &
 bot_pid=$!
 sleep 2
 kill -TERM "${bot_pid}" 2>/dev/null || true
@@ -1545,7 +1545,7 @@ cat >"${d}/bin/mkdir" <<'STUB'
 #!/usr/bin/env bash
 # Fail only for the per-repo payload directory, so the state directory the
 # harness needs is still created.
-[[ "$*" == *"-rippled"* ]] && exit 1
+[[ "$*" == *"-xrpld"* ]] && exit 1
 exec /bin/mkdir "$@"
 STUB
 chmod +x "${d}/bin/mkdir"
@@ -1854,7 +1854,7 @@ done <<<"${TOOL_PATH}:"
 env -i PATH="${d}/bin:${notimeout}" HOME="${d}" FAKE_DIR="${d}" \
     "${BASE_ENV[@]}" \
     GH_TOKEN=stub-token STATE_DIR="${d}/state" SLEEP_BETWEEN_MUTATIONS=0 LOG_FORMAT=json \
-    "${BASH_BIN}" "${BOT}" --repo XRPLF/rippled >"${d}/out.log" 2>&1 || rc=$?
+    "${BASH_BIN}" "${BOT}" --repo XRPLF/xrpld >"${d}/out.log" 2>&1 || rc=$?
 LAST_LOG="${d}/out.log"
 assert_eq "exit status is 0, it still runs" 0 "${rc}"
 assert_eq "it warned that gh calls are unbounded" 1 \
@@ -2059,7 +2059,7 @@ printf '\n== there are no positional arguments, so a bare one is refused ==\n'
 # The repository has one spelling, --repo, so a bare argument is refused rather than
 # guessed at, and the message names the flag to use instead. '--' goes the same way:
 # with nothing positional to separate, it is just an unknown option.
-for bad_arg in XRPLF/rippled --; do
+for bad_arg in XRPLF/xrpld --; do
     d="$(scenario "cli_positional_$(printf '%s' "${bad_arg}" | tr -cd '[:alnum:]')")"
     page "${d}" first "" 91
     pr_fresh "${d}" pr-91.json
