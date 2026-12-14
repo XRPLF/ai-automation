@@ -376,7 +376,7 @@ BUCKET="xrplf-bot-state"
 # spelling the repo out at each of the two dozen object names, so the layout is stated
 # once and the run() below still passes the root it was given.
 STATE_ROOT="copilot"
-PREFIX="${STATE_ROOT}/XRPLF/rippled"
+PREFIX="${STATE_ROOT}/XRPLF/xrpld"
 
 control() { curl -sS -X POST "${API}/_control/$1"; }
 bucket_dump() { curl -sS -X POST "${API}/_control/dump"; }
@@ -431,7 +431,7 @@ run() { # [args...]
         GCS_RETRY_BASE_SECONDS=0 \
         LOG_FORMAT=json \
         ${RUN_ENV[@]+"${RUN_ENV[@]}"} \
-        "${BASH_BIN}" "${BOT}" --repo XRPLF/rippled "$@" \
+        "${BASH_BIN}" "${BOT}" --repo XRPLF/xrpld "$@" \
         >"${ROOT}/out.log" 2>&1 || rc=$?
     LAST_LOG="${ROOT}/out.log"
     RUN_ENV=()
@@ -452,7 +452,7 @@ else
     ok "the lock was released"
 fi
 assert_eq "the marker names the head commit" "head1" \
-    "$(bucket_dump | jq -r --arg k "${PREFIX}/requested.json" '.[$k]' | jq -r '."XRPLF/rippled#42".head')"
+    "$(bucket_dump | jq -r --arg k "${PREFIX}/requested.json" '.[$k]' | jq -r '."XRPLF/xrpld#42".head')"
 assert_eq "the backend was reported as gcs" 1 \
     "$(events "${ROOT}/out.log" '.event=="run.start" and .state_backend=="gcs"')"
 
@@ -465,21 +465,21 @@ control "remove?name=${PREFIX}/requested.json" >/dev/null
 RUN_ENV=(STATE_DIR="gs://${BUCKET}")
 run
 assert_eq "exit status is 0" 0 "${rc}"
-if bucket_has "XRPLF/rippled/requested.json"; then
+if bucket_has "XRPLF/xrpld/requested.json"; then
     ok "the markers land at <owner>/<name>, with no leading slash"
 else
     bad "the markers land at <owner>/<name>, with no leading slash" "$(bucket_dump | jq -r 'keys')"
 fi
-if bucket_has "XRPLF/rippled/lock"; then
+if bucket_has "XRPLF/xrpld/lock"; then
     bad "and that lock was released too" "lock object is still there"
 else
     ok "and that lock was released too"
 fi
 # Restored before the cases below, which all assume the prefixed root and a marker
 # already in place from the first run.
-curl -sS -X DELETE "$(obj_url "XRPLF/rippled/requested.json")" \
+curl -sS -X DELETE "$(obj_url "XRPLF/xrpld/requested.json")" \
     -H 'Authorization: Bearer t' >/dev/null
-printf '{"XRPLF/rippled#42":{"head":"head1","at":"2026-08-01T10:00:00Z"}}' |
+printf '{"XRPLF/xrpld#42":{"head":"head1","at":"2026-08-01T10:00:00Z"}}' |
     curl -sS -X POST --data-binary @- \
         "${API}/_control/preload?name=${PREFIX}/requested.json" >/dev/null
 
@@ -697,11 +697,11 @@ printf '\n== losing the race to publish markers merges, it does not clobber ==\n
 curl -sS -X DELETE "$(obj_url "${PREFIX}/requested.json")" \
     -H 'Authorization: Bearer stub' >/dev/null 2>&1 || true
 # What this run reads at startup.
-printf '{"XRPLF/rippled#1":{"head":"aaa","at":"2026-08-27T00:00:00Z"}}' |
+printf '{"XRPLF/xrpld#1":{"head":"aaa","at":"2026-08-27T00:00:00Z"}}' |
     curl -sS -X POST --data-binary @- \
         "${API}/_control/preload?name=${PREFIX}/requested.json" >/dev/null
 # What another run publishes before this one gets there.
-printf '{"XRPLF/rippled#1":{"head":"aaa","at":"2026-08-27T00:00:00Z"},"XRPLF/clio#9":{"head":"zzz","at":"2026-08-27T12:00:00Z"}}' |
+printf '{"XRPLF/xrpld#1":{"head":"aaa","at":"2026-08-27T00:00:00Z"},"XRPLF/clio#9":{"head":"zzz","at":"2026-08-27T12:00:00Z"}}' |
     curl -sS -X POST --data-binary @- \
         "${API}/_control/conflict?name=${PREFIX}/requested.json" >/dev/null
 run
@@ -710,11 +710,11 @@ assert_eq "the conflict was reported once" 1 \
     "$(events "${ROOT}/out.log" '.event=="state.write_conflict" and .severity=="WARNING"')"
 final="$(bucket_dump | jq -r --arg k "${PREFIX}/requested.json" '.[$k]')"
 assert_eq "this run's marker was written" "head1" \
-    "$(jq -r '."XRPLF/rippled#42".head' <<<"${final}")"
+    "$(jq -r '."XRPLF/xrpld#42".head' <<<"${final}")"
 assert_eq "the other run's marker survived" "zzz" \
     "$(jq -r '."XRPLF/clio#9".head' <<<"${final}")"
 assert_eq "and the pre-existing marker survived" "aaa" \
-    "$(jq -r '."XRPLF/rippled#1".head' <<<"${final}")"
+    "$(jq -r '."XRPLF/xrpld#1".head' <<<"${final}")"
 
 # ---------------------------------------------------------------------------
 printf '\n== a bucket that will not answer a read degrades, it does not stop ==\n'
@@ -735,7 +735,7 @@ printf '\n== an unreadable marker object is left alone, not overwritten ==\n'
 # markers", so publishing this run's handful over the top destroys the lot.
 curl -sS -X DELETE "$(obj_url "${PREFIX}/lock")" \
     -H 'Authorization: Bearer stub' >/dev/null 2>&1 || true
-printf '{"XRPLF/clio#7":{"head":"ccc","at":"2026-08-27T00:00:00Z"},"XRPLF/rippled#900":{"head":"ddd","at":"2026-08-27T00:00:00Z"}}' |
+printf '{"XRPLF/clio#7":{"head":"ccc","at":"2026-08-27T00:00:00Z"},"XRPLF/xrpld#900":{"head":"ddd","at":"2026-08-27T00:00:00Z"}}' |
     curl -sS -X POST --data-binary @- \
         "${API}/_control/preload?name=${PREFIX}/requested.json" >/dev/null
 # 403 on the GET only: a 404 means a first run and may be created, whereas an
@@ -750,7 +750,7 @@ assert_eq "the unreadable markers were reported" 1 \
 assert_eq "and the write was skipped, loudly" 1 \
     "$(events "${ROOT}/out.log" '.event=="state.write_skipped" and .severity=="WARNING"')"
 assert_eq "the stored markers survived untouched" \
-    "XRPLF/clio#7 XRPLF/rippled#900" \
+    "XRPLF/clio#7 XRPLF/xrpld#900" \
     "$(bucket_dump | jq -r --arg k "${PREFIX}/requested.json" \
         '.[$k] | fromjson | keys | join(" ")')"
 
@@ -810,12 +810,12 @@ env -i PATH="${BIN}:${TOOL_PATH}:/usr/bin:/bin" HOME="${ROOT}" FAKE_DIR="${ROOT}
     GCS_API_ROOT="${API}" GCS_METADATA_ROOT="${API}" \
     STATE_DIR="gs://${BUCKET}/${STATE_ROOT}" SLEEP_BETWEEN_MUTATIONS=0 LOG_FORMAT=json \
     GCS_RETRY_BASE_SECONDS=0 \
-    "${BASH_BIN}" "${BOT}" --repo XRPLF/rippled --verbose \
+    "${BASH_BIN}" "${BOT}" --repo XRPLF/xrpld --verbose \
     >"${ROOT}/out.log" 2>&1 || rc=$?
 assert_eq "exit status is 0" 0 "${rc}"
 assert_eq "the review was requested on the first run" 1 "$(calls "${ROOT}/calls.log" request)"
 assert_eq "and the marker was published" "head1" \
-    "$(bucket_dump | jq -r --arg k "${PREFIX}/requested.json" '.[$k] | fromjson | ."XRPLF/rippled#42".head')"
+    "$(bucket_dump | jq -r --arg k "${PREFIX}/requested.json" '.[$k] | fromjson | ."XRPLF/xrpld#42".head')"
 
 # ---------------------------------------------------------------------------
 printf '\n== on Cloud Run the lock records the execution that holds it ==\n'

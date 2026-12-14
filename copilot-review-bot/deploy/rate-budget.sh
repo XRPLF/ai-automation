@@ -22,7 +22,7 @@
 # stops with `reason=read_failures`, leaving the remaining pull requests for the next
 # run. Nothing about one job's own configuration reveals that it is the cause.
 #
-# Costs, measured against XRPLF/rippled with `rateLimit { cost }` rather than assumed,
+# Costs, measured against XRPLF/xrpld with `rateLimit { cost }` rather than assumed,
 # because GitHub's cost is not derivable from the node count: a shape with 304 nodes
 # costs 2 and one with 1984 nodes costs 1.
 #
