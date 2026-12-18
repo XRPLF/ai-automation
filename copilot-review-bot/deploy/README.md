@@ -63,14 +63,13 @@ Everything in this directory belongs to that one tool, which is why it sits insi
 
 ### Files in this directory
 
-| File             | Purpose                                                                                                                                     |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Dockerfile`     | The runtime image, with the bot baked in. Built from the tool directory, not from this one, because both `COPY` paths are relative to that. |
-| `entrypoint.sh`  | Maps the job's environment onto the bot's flags, and passes `--args` through.                                                               |
-| `jobs.json`      | Which repositories are watched, on what schedule. The source of truth.                                                                      |
-| `deploy-job.sh`  | Reconciles one Cloud Run job and its tick with `jobs.json`. Idempotent.                                                                     |
-| `rate-budget.sh` | Validates `jobs.json` and refuses a fleet that cannot fit the API quota.                                                                    |
-| `job-config.sh`  | Derives the job name and the tick cron from an entry. Sourced by the two scripts above, so they cannot disagree.                            |
+| File        | Purpose                                                                                                    |
+| ----------- | ---------------------------------------------------------------------------------------------------------- |
+| `jobs.json` | Which repositories are watched, on what schedule. The source of truth.                                     |
+| `tool.conf` | What differs from other tools: the state prefix, the quota costs, and the bot's own environment variables. |
+
+The scripts that build and deploy are shared with every tool, and live in [`../../deploy/`](../../deploy/README.md).
+They take this tool's name as their first argument.
 
 ## How a change reaches production
 
@@ -225,7 +224,7 @@ flags or a derived value instead.
 }
 ```
 
-Neither the job name nor the cron is a field; both are derived by [`job-config.sh`](job-config.sh),
+Neither the job name nor the cron is a field; both are derived by [`job-config.sh`](../../deploy/job-config.sh),
 which `rate-budget.sh` and `deploy-job.sh` both source so that the fleet the budget check charges for
 is the fleet that gets deployed.
 
@@ -249,8 +248,8 @@ is the fleet that gets deployed.
 delimiter cannot appear inside a value. `rate-budget.sh` refuses any string field that holds one,
 naming the field, rather than letting it corrupt the job's environment at deploy time.
 
-[`rate-budget.sh`](rate-budget.sh) validates all of this before anything is built, and asserts one
-relationship that matters:
+[`rate-budget.sh`](../../deploy/rate-budget.sh) validates all of this before anything is built, and
+asserts one relationship that matters:
 
 **`run_deadline_seconds` < `task_timeout` < `lock_ttl_minutes`**
 
@@ -472,7 +471,7 @@ two `entrypoint.*` events below come from `entrypoint.sh` rather than the bot.
 | `repo.more_prs_than_expected`                   | The repository has outgrown its `expected_open_prs`, so the fleet is spending more than it was sized for.                | Raise the figure in `jobs.json` and re-run the budget check. See [When the count drifts](#when-the-count-drifts).                                        |
 | `state.ephemeral`                               | `STATE_DIR` is a local path, so markers are lost between executions.                                                     | Set it to the bucket root through `jobs.json`.                                                                                                           |
 | Requests are filed but no review appears        | Copilot is rate-limited or has no seat. The bot cannot tell that from a slow review.                                     | Check the PR by hand. The bot will not re-request while the request stays pending.                                                                       |
-| `entrypoint.bot_missing`                        | The image carries no executable bot at `/app/copilot-review-bot.sh`, so no run happened at all.                          | Nothing in the job can fix this. Roll back to an older digest, then work out how it passed the CI smoke test, which checks exactly this.                 |
+| `entrypoint.bot_missing`                        | The image carries no executable bot at `/app/copilot-review-bot/copilot-review-bot.sh`, so no run happened at all.       | Nothing in the job can fix this. Roll back to an older digest, then work out how it passed the CI smoke test, which checks exactly this.                 |
 | `entrypoint.bad_setting`                        | `DRY_RUN` or `VERBOSE` is set to something other than `true` or `false`. Almost always a job environment edited by hand. | Correct it in `jobs.json` and merge.                                                                                                                     |
 | One execution is red and nothing retried it     | Expected. The job sets `--max-retries 0`.                                                                                | Check whether the next tick succeeded. See [the fixed job settings](#three-job-settings-are-fixed-not-configurable).                                     |
 
@@ -760,15 +759,14 @@ gcloud storage buckets create gs://$BUCKET --project $PROJECT \
 # Image repo. Later builds come from the GitHub workflow. This first one exists
 # only so the repository is not empty.
 #
-# Run from the repository root. The source uploaded is copilot-review-bot/, which is
-# the build context the Dockerfile's COPY paths are relative to, so the step below
-# builds from `.` within it.
+# Run from the repository root, which is the build context the Dockerfile's COPY paths
+# are relative to: the image holds the shared lib/ as well as the bot.
 gcloud artifacts repositories create images --repository-format=docker \
     --location $REGION --project $PROJECT
-gcloud builds submit copilot-review-bot --project $PROJECT --config - <<'EOF'
+gcloud builds submit . --project $PROJECT --config - <<'EOF'
 steps:
   - name: gcr.io/cloud-builders/docker
-    args: [build, -f, deploy/Dockerfile, -t, "$_IMAGE", .]
+    args: [build, -f, deploy/Dockerfile, --build-arg, TOOL=copilot-review-bot, -t, "$_IMAGE", .]
 images: ["$_IMAGE"]
 substitutions:
   _IMAGE: us-central1-docker.pkg.dev/xrplf-automation/images/copilot-review-bot:latest

@@ -40,14 +40,24 @@
 # counted at the bot's own MAX_MENTION_WRITES_PER_RUN cap. Charging the cap rather
 # than an estimate keeps this an upper bound.
 #
-# Usage: ./rate-budget.sh [path-to-jobs.json]
+# One tool at a time. The quota is shared by every tool, so fleet-budget.sh runs this for each
+# tool and sums the totals. The costs of a tool's own calls are in its deploy/tool.conf.
+#
+# Usage: ./rate-budget.sh <tool> [path-to-jobs.json]
 #
 set -Eeuo pipefail
 
 SUITE_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=job-config.sh
 . "${SUITE_DIR}/job-config.sh"
-JOBS="${1:-${SUITE_DIR}/jobs.json}"
+TOOL="${1:?usage: rate-budget.sh <tool> [path-to-jobs.json]}"
+TOOL_DEPLOY="${SUITE_DIR}/../${TOOL}/deploy"
+[[ -r "${TOOL_DEPLOY}/tool.conf" ]] || {
+    echo "cannot read ${TOOL_DEPLOY}/tool.conf: '${TOOL}' is not a tool here" >&2
+    exit 2
+}
+JOB_NAME_PREFIX="${TOOL}"
+JOBS="${2:-${TOOL_DEPLOY}/jobs.json}"
 
 # GitHub's hourly GraphQL quota for one account.
 QUOTA="${QUOTA:-5000}"
@@ -56,16 +66,17 @@ QUOTA="${QUOTA:-5000}"
 # schedule, or a token for a second account) is longer than that.
 WARN_PERCENT="${WARN_PERCENT:-80}"
 
+# What a tool's own calls cost (POINTS_PER_PR, POINTS_PER_REQUEST, POINTS_PER_MENTION_WRITE)
+# and its default mention-write cap come from its tool.conf. The two below are the same for
+# every tool: they belong to the list query and the identity query in lib/.
 POINTS_LIST_CALL=1
-POINTS_PER_PR=2
-POINTS_PER_REQUEST=3
-POINTS_PER_MENTION_WRITE=1
 POINTS_VIEWER_QUERY=1
+# shellcheck source=/dev/null
+. "${TOOL_DEPLOY}/tool.conf"
 
 # Defaults for the optional fields, in one place. deploy-job.sh reads the same keys
 # and defaults them the same way; the required fields below are what stop the two
 # drifting on anything that matters.
-DEFAULT_MENTION_WRITES=50
 DEFAULT_TASK_TIMEOUT=20m
 DEFAULT_LOCK_TTL_MINUTES=25
 DEFAULT_RUN_DEADLINE_SECONDS=900
@@ -96,7 +107,7 @@ jq -e . "${JOBS}" >/dev/null 2>&1 || {
 #
 # `@` is excluded from every string because deploy-job.sh joins the environment with
 # `^@^`, where the delimiter may not appear in any value.
-schema_errors="$(jq -r '
+schema_errors="$(jq -r --arg prefix "${TOOL}" '
     def bad($why): "  " + $why;
     def is_uint: type == "number" and . == floor and . >= 0;
     # gcloud --task-timeout: seconds, or a number suffixed s, m or h. Mirrors what
@@ -119,8 +130,8 @@ schema_errors="$(jq -r '
                # carry the prefix every alert filter matches on.
                (if ($j | has("name")) and (($j.name | type) != "string" or ($j.name == ""))
                 then bad("jobs[\($i)].name, when given, must be a non-empty string") else empty end),
-               (if ($j | has("name")) and (($j.name | type) == "string") and ($j.name | startswith("copilot-review-bot") | not)
-                then bad("jobs[\($i)].name must start with copilot-review-bot, so the alert filters match it") else empty end),
+               (if ($j | has("name")) and (($j.name | type) == "string") and ($j.name | startswith($prefix) | not)
+                then bad("jobs[\($i)].name must start with \($prefix), so the alert filters match it") else empty end),
                (if ($j.repo? | type) != "string" or ($j.repo | test("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$") | not)
                 then bad("jobs[\($i)].repo must be owner/name") else empty end),
                # A count rather than a cron. Only the minute field was ever used, because a
@@ -316,8 +327,8 @@ EOF
 fi
 
 if ((total * 100 / QUOTA >= WARN_PERCENT)); then
-    printf '\n::warning::copilot-review-bot is at %s%% of the GraphQL quota (%s/%s points per hour). Lengthen a schedule before adding another repo.\n' \
-        "$((total * 100 / QUOTA))" "${total}" "${QUOTA}" >&2
+    printf '\n::warning::%s is at %s%% of the GraphQL quota (%s/%s points per hour). Lengthen a schedule before adding another repo.\n' \
+        "${TOOL}" "$((total * 100 / QUOTA))" "${total}" "${QUOTA}" >&2
 fi
 
 # expected_open_prs is a declared allowance, not a measurement, so it goes stale

@@ -10,14 +10,15 @@ throughout: see [Words used here](../README.md#words-used-here).
 
 ## Run them
 
-Every suite finds its own subject, so all five run from anywhere:
+Every suite finds its own subject, so all five run from anywhere. The first three are in this
+directory. The last two test the deploy scripts every tool shares, so they are in `../../tests/`:
 
 ```bash
-tests/copilot-review-bot-test.sh        # the decision rules
-tests/copilot-review-bot-e2e-test.sh    # the bot, end to end, against a stub gh
-tests/copilot-review-bot-gcs-test.sh    # the gs:// state backend
-tests/entrypoint-test.sh                # deploy/entrypoint.sh
-tests/deploy-job-test.sh                # deploy/deploy-job.sh and deploy/rate-budget.sh
+copilot-review-bot/tests/copilot-review-bot-test.sh      # the decision rules
+copilot-review-bot/tests/copilot-review-bot-e2e-test.sh  # the bot, end to end, against a stub gh
+copilot-review-bot/tests/copilot-review-bot-gcs-test.sh  # the gs:// state backend
+tests/entrypoint-test.sh                                 # deploy/entrypoint.sh
+tests/deploy-job-test.sh                                 # deploy/deploy-job.sh, rate-budget.sh, fleet-budget.sh
 ```
 
 Each one prints its own pass and fail totals, and exits 1 if anything failed.
@@ -76,17 +77,17 @@ flowchart LR
 | `entrypoint-test.sh`             | `deploy/entrypoint.sh`                             | The flag mapping and the argument order, which is all the entrypoint can get wrong. A mistake there means no bot ran, or one ran with the wrong flags.                                                                                                |
 | `deploy-job-test.sh`             | `deploy/deploy-job.sh` and `deploy/rate-budget.sh` | The `gcloud` commands each would run: the create and update paths, the replaced environment set, the `jobs.json` schema, the quota arithmetic, and the timeout ordering.                                                                              |
 
-`test-lib.sh` holds what all five need identically: the bash 4.4 floor, locating the subject,
-building the tool `PATH`, the assertions, the call and event readers, and the log-shape check. It is
-sourced, never executed.
+`../../tests/test-lib.sh` holds what every suite needs identically: the bash 4.4 floor, locating
+the subject, building the tool `PATH`, the assertions, the call and event readers, and the
+log-shape check. It is sourced, never executed.
 
 ## How the stubs work
 
 Rules shared by every suite, and what make the results repeatable:
 
-1. **`PATH` is rebuilt from scratch.** `build_tool_path` in `test-lib.sh` locates each tool it needs
-   and puts the stub directory first, so a stub cannot be bypassed and a macOS machine gets its
-   Homebrew bash rather than `/bin/bash` 3.2.
+1. **`PATH` is rebuilt from scratch.** `build_tool_path` in `../../tests/test-lib.sh` locates each
+   tool it needs and puts the stub directory first, so a stub cannot be bypassed and a macOS machine
+   gets its Homebrew bash rather than `/bin/bash` 3.2.
 2. **The environment is wiped with `env -i`.** A `DRY_RUN`, a `GH_TOKEN` or a `STATE_DIR` already
    exported in your shell cannot reach the subject; each suite passes through an explicit allow-list
    instead.

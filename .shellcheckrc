@@ -5,5 +5,5 @@ external-sources=true
 
 # Resolve a sourced path relative to the script that sources it, not to whatever
 # directory shellcheck happens to be run from. Without this, the suites only
-# check cleanly when invoked from inside copilot-review-bot/tests/.
+# check cleanly when invoked from inside a tool's tests/ directory.
 source-path=SCRIPTDIR

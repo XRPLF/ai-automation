@@ -1,18 +1,18 @@
-# Runtime image for copilot-review-bot on Cloud Run Jobs. The bot is baked in, so
-# the image is the whole deployment: what CI built is what runs, and a rollback is
-# pointing the job back at an older digest. Nothing is fetched at run time.
+# Runtime image for the polling bots on Cloud Run Jobs. One Dockerfile serves every tool:
+# the TOOL build argument names which bot goes in. The bot is baked in, so the image is
+# the whole deployment: what CI built is what runs, and a rollback is pointing the job
+# back at an older digest. Nothing is fetched at run time.
 #
-# Build from the tool directory, not from this one, because the bot lives one level up
-# and both COPY paths below are relative to that:
+# Build from the repository root, because the image holds the shared lib/ as well as the
+# tool, and both COPY paths below are relative to that:
 #
-#     docker build -f copilot-review-bot/deploy/Dockerfile -t copilot-review-bot \
-#         copilot-review-bot
+#     docker build -f deploy/Dockerfile --build-arg TOOL=copilot-review-bot \
+#         -t copilot-review-bot .
 #
-# The context is the tool directory rather than the repository, so nothing belonging to
-# another tool, and no .git, is ever sent to the daemon. copilot-review-bot/.dockerignore
-# pares that context down to the two files COPYed here: it is the context root's own ignore
-# file, which is one level above this Dockerfile, and Docker reads it from the context rather
-# than from beside the Dockerfile.
+# /app keeps the repository's layout, so the bot finds ../lib the same way in the image
+# as in a checkout. The root .dockerignore is an allow-list that pares the context down to
+# the files COPYed here, so no other tool's code, and no .git, is ever sent to the daemon.
+# Docker reads it from the context root. Adding a tool adds its script to that list.
 #
 # trixie rather than bookworm, for jq. bookworm ships jq 1.6, which recompiles its
 # builtin library on every invocation: 17.7ms against a 0.4ms process floor. The bot
@@ -44,16 +44,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get update && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --chmod=0755 copilot-review-bot.sh /app/copilot-review-bot.sh
+ARG TOOL
+COPY --chmod=0755 lib/ /app/lib/
+COPY --chmod=0755 ${TOOL}/${TOOL}.sh /app/${TOOL}/${TOOL}.sh
 COPY --chmod=0755 deploy/entrypoint.sh /entrypoint.sh
 RUN useradd --create-home bot
 
 USER bot
 ENV HOME=/home/bot
+# Read by the entrypoint, to find the bot.
+ENV TOOL=${TOOL}
 
 # STATE_DIR is deliberately NOT set here. It has to be a gs:// URL, because a
 # Cloud Run execution gets a fresh filesystem and any local path silently loses the
 # head-commit markers every run. The job sets it; the bot warns on every run if it is
-# missing or local. See ./README.md.
+# missing or local. See the tool's deploy/README.md.
 
 ENTRYPOINT ["/entrypoint.sh"]

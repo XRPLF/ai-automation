@@ -26,6 +26,7 @@ SUITE_DIR="$(cd "$(dirname "$0")" && pwd)"
 DEPLOY_DIR="$(cd "${SUITE_DIR}/../deploy" && pwd)"
 DEPLOY="${DEPLOY_DIR}/deploy-job.sh"
 BUDGET="${DEPLOY_DIR}/rate-budget.sh"
+TOOL_JOBS="$(cd "${SUITE_DIR}/../copilot-review-bot/deploy" && pwd)/jobs.json"
 for s in "${DEPLOY}" "${BUDGET}"; do
     [[ -x "${s}" ]] || {
         echo "cannot execute ${s}" >&2
@@ -38,6 +39,9 @@ require_tools jq
 # shellcheck disable=SC2119
 TOOL_PATH="$(build_tool_path)"
 
+declare -A states=()
+# A function, because shfmt rewrites a hyphenated subscript as arithmetic.
+state_of() { printf '%s' "${states[$1]:-}"; }
 ROOT="$(mktemp -d)"
 trap 'rm -rf "${ROOT}"' EXIT
 
@@ -107,7 +111,7 @@ deploy() {
         REGION=us-central1 \
         BUCKET=state-bucket \
         "$@" \
-        "${BASH}" "${DEPLOY}" "${name}" "${JOBS}" \
+        "${BASH}" "${DEPLOY}" copilot-review-bot "${name}" "${JOBS}" \
         >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
     LAST_LOG="${ROOT}/out.log"
 }
@@ -231,7 +235,7 @@ jq '{jobs: [.jobs[0], .jobs[0]]}' "${JOBS}" >"${dup}"
 rc=0
 env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
     FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE=i PROJECT=p REGION=r BUCKET=b \
-    "${BASH}" "${DEPLOY}" XRPLF/xrpld "${dup}" \
+    "${BASH}" "${DEPLOY}" copilot-review-bot XRPLF/xrpld "${dup}" \
     >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
 assert_eq "exit status is 2, not jq's own" 2 "${rc}"
 assert_eq "no gcloud call was made" 0 "$(wc -l <"${ROOT}/calls.log" | tr -d ' ')"
@@ -248,7 +252,7 @@ for bad in yes 1 True TRUE on; do
     rc=0
     env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
         FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE=i PROJECT=p REGION=r BUCKET=b \
-        "${BASH}" "${DEPLOY}" XRPLF/xrpld "${badbool}" \
+        "${BASH}" "${DEPLOY}" copilot-review-bot XRPLF/xrpld "${badbool}" \
         >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
     assert_eq "dry_run '${bad}' is exit 2" 2 "${rc}"
     assert_eq "dry_run '${bad}' makes no call" 0 "$(wc -l <"${ROOT}/calls.log" | tr -d ' ')"
@@ -285,7 +289,7 @@ for spec in ticks_per_hour max_requests_per_run expected_open_prs; do
     rc=0
     env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
         FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE=i PROJECT=p REGION=r BUCKET=b \
-        "${BASH}" "${DEPLOY}" XRPLF/xrpld "${stripped}" \
+        "${BASH}" "${DEPLOY}" copilot-review-bot XRPLF/xrpld "${stripped}" \
         >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
     assert_eq "a missing ${spec} is exit 2" 2 "${rc}"
     # Named by the field, not by the variable: "missing ticks" sends a reader looking for a
@@ -301,7 +305,7 @@ for missing in IMAGE PROJECT REGION BUCKET; do
     env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
         FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" \
         IMAGE=i PROJECT=p REGION=r BUCKET=b "${missing}=" \
-        "${BASH}" "${DEPLOY}" XRPLF/xrpld "${JOBS}" \
+        "${BASH}" "${DEPLOY}" copilot-review-bot XRPLF/xrpld "${JOBS}" \
         >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
     assert_eq "${missing} unset is exit 2" 2 "${rc}"
     assert_eq "${missing} unset makes no call" 0 "$(wc -l <"${ROOT}/calls.log" | tr -d ' ')"
@@ -313,7 +317,7 @@ done
 budget() { # <jobs-file> [env...]
     rc=0
     env -i PATH="${TOOL_PATH}" HOME="${ROOT}" "${@:2}" \
-        "${BASH}" "${BUDGET}" "$1" >"${ROOT}/budget.log" 2>"${ROOT}/budget.err" || rc=$?
+        "${BASH}" "${BUDGET}" copilot-review-bot "$1" >"${ROOT}/budget.log" 2>"${ROOT}/budget.err" || rc=$?
     LAST_LOG="${ROOT}/budget.log"
 }
 
@@ -469,7 +473,7 @@ assert_eq "700s < 20m < 25m is accepted" 0 "${rc}"
 printf '\n== its own arguments are checked before anything else ==\n'
 rc=0
 env -i PATH="${TOOL_PATH}" HOME="${ROOT}" \
-    "${BASH}" "${BUDGET}" "${ROOT}/no-such-file.json" \
+    "${BASH}" "${BUDGET}" copilot-review-bot "${ROOT}/no-such-file.json" \
     >"${ROOT}/budget.log" 2>"${ROOT}/budget.err" || rc=$?
 assert_eq "an unreadable jobs file is exit 2" 2 "${rc}"
 assert_contains "and it says which" "no-such-file.json" "$(cat "${ROOT}/budget.err")"
@@ -487,7 +491,7 @@ mkdir -p "${ROOT}/nojq"
 ln -sf "$(command -v dirname)" "${ROOT}/nojq/dirname"
 rc=0
 env -i PATH="${ROOT}/nojq" HOME="${ROOT}" \
-    "${BASH}" "${BUDGET}" "${JOBS}" \
+    "${BASH}" "${BUDGET}" copilot-review-bot "${JOBS}" \
     >"${ROOT}/budget.log" 2>"${ROOT}/budget.err" || rc=$?
 assert_eq "a missing jq is exit 2" 2 "${rc}"
 assert_contains "and it names jq" "jq is required" "$(cat "${ROOT}/budget.err")"
@@ -495,7 +499,7 @@ assert_contains "and it names jq" "jq is required" "$(cat "${ROOT}/budget.err")"
 printf '\n== the checked-in jobs.json passes its own check ==\n'
 # The one that matters on every push: whatever is in the repository has to be
 # deployable, or the pipeline fails after the image is already built and pushed.
-budget "${DEPLOY_DIR}/jobs.json"
+budget "${TOOL_JOBS}"
 assert_eq "exit status is 0" 0 "${rc}"
 
 printf '\n== and deploy-job.sh accepts the checked-in jobs.json too ==\n'
@@ -507,11 +511,50 @@ rc=0
 env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
     FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE=registry/crb@sha256:abc \
     PROJECT=xrplf-automation REGION=us-central1 BUCKET=state-bucket \
-    "${BASH}" "${DEPLOY}" XRPLF/xrpld "${DEPLOY_DIR}/jobs.json" \
+    "${BASH}" "${DEPLOY}" copilot-review-bot XRPLF/xrpld "${TOOL_JOBS}" \
     >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
 LAST_LOG="${ROOT}/out.log"
 assert_eq "exit status is 0" 0 "${rc}"
 assert_eq "it reached both gcloud calls" 2 \
     "$(grep -c -E '^(run|scheduler) jobs (create|update)' "${ROOT}/calls.log")"
+
+# ===========================================================================
+printf '\n== every tool deploys from its own jobs.json, with its own state and settings ==\n'
+# Two tools watching one repository must not share a lock object, or each would skip the
+# other's runs, so a tool's state goes under its own prefix. copilot-review-bot keeps the
+# bucket root, because that is where its markers already are.
+for tool_dir in "${SUITE_DIR}"/../*/deploy; do
+    tool="$(basename "$(dirname "${tool_dir}")")"
+    [[ -r "${tool_dir}/tool.conf" ]] || continue
+    : >"${ROOT}/calls.log"
+    rc=0
+    env -i PATH="${TOOL_PATH}" HOME="${ROOT}" CALLS="${ROOT}/calls.log" \
+        FAKE_DIR="${ROOT}" GCLOUD="${FAKE}" IMAGE="registry/${tool}@sha256:abc" \
+        PROJECT=xrplf-automation REGION=us-central1 BUCKET=state-bucket \
+        "${BASH}" "${DEPLOY}" "${tool}" XRPLF/xrpld \
+        >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
+    LAST_LOG="${ROOT}/out.log"
+    assert_eq "${tool}: exit status is 0" 0 "${rc}"
+    assert_eq "${tool}: the job carries its own name" 1 \
+        "$(calls_matching "^run jobs create ${tool}-xrplf-xrpld ")"
+    assert_eq "${tool}: the image is told which tool it runs" 1 "$(calls_matching "@TOOL=${tool}@")"
+    states[${tool}]="$(grep -o '@STATE_DIR=[^@]*' "${ROOT}/calls.log" | head -1)"
+done
+assert_eq "copilot-review-bot keeps the bucket root" "@STATE_DIR=gs://state-bucket" \
+    "$(state_of copilot-review-bot)"
+assert_eq "new-contributor-policy has a prefix" "@STATE_DIR=gs://state-bucket/new-contributor-policy" \
+    "$(state_of new-contributor-policy)"
+assert_eq "so the two never share a lock" 1 \
+    "$(printf '%s\n' "${states[@]}" | sort -u | wc -l | tr -d ' ' | awk '{print ($1 == 2) ? 1 : 0}')"
+
+printf '\n== the fleet budget sums every tool ==\n'
+rc=0
+"${BASH}" "${DEPLOY_DIR}/fleet-budget.sh" >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
+LAST_LOG="${ROOT}/out.log"
+assert_eq "exit status is 0" 0 "${rc}"
+assert_contains "it reports one total for all tools" "all tools:" "$(cat "${ROOT}/out.log")"
+rc=0
+QUOTA=100 "${BASH}" "${DEPLOY_DIR}/fleet-budget.sh" >"${ROOT}/out.log" 2>"${ROOT}/err.log" || rc=$?
+assert_eq "a fleet over the quota is refused" 1 "${rc}"
 
 summary

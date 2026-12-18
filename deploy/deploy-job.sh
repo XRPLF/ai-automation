@@ -17,7 +17,10 @@
 # job-config.sh. An entry may still declare `name` for the cases the derivation cannot
 # serve, and this reads that when it is there.
 #
-# Usage: ./deploy-job.sh <owner/name> [path-to-jobs.json]
+# Usage: ./deploy-job.sh <tool> <owner/name> [path-to-jobs.json]
+#
+# <tool> is a directory beside this one with a deploy/tool.conf, which holds what differs
+# between tools: where its state lives, and the environment variables only it reads.
 #
 # Environment:
 #   IMAGE     (required) fully qualified image, pinned to a digest.
@@ -32,8 +35,18 @@ set -Eeuo pipefail
 SUITE_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=job-config.sh
 . "${SUITE_DIR}/job-config.sh"
-REPO_KEY="${1:?usage: deploy-job.sh <owner/name> [jobs.json]}"
-JOBS="${2:-${SUITE_DIR}/jobs.json}"
+TOOL="${1:?usage: deploy-job.sh <tool> <owner/name> [jobs.json]}"
+REPO_KEY="${2:?usage: deploy-job.sh <tool> <owner/name> [jobs.json]}"
+TOOL_DEPLOY="${SUITE_DIR}/../${TOOL}/deploy"
+[[ -r "${TOOL_DEPLOY}/tool.conf" ]] || {
+    echo "cannot read ${TOOL_DEPLOY}/tool.conf: '${TOOL}' is not a tool here" >&2
+    exit 2
+}
+JOB_NAME_PREFIX="${TOOL}"
+JOBS="${3:-${TOOL_DEPLOY}/jobs.json}"
+# STATE_PREFIX and tool_env_vars.
+# shellcheck source=/dev/null
+. "${TOOL_DEPLOY}/tool.conf"
 GCLOUD="${GCLOUD:-gcloud}"
 
 for v in IMAGE PROJECT REGION BUCKET; do
@@ -100,12 +113,13 @@ NAME="$(field name)"
 # share a tick minute by default and inserting one never moves anybody else's.
 TICKS="$(field ticks_per_hour)"
 OFFSET="$(field offset_minutes)"
+# Read by tool_env_vars in the tool's tool.conf.
+# shellcheck disable=SC2034
 MAX_REQUESTS="$(field max_requests_per_run)"
 # Passed to the bot only so a run can say when it has gone stale. Nothing enforces it: the
 # run reads however many PRs there are. rate-budget.sh charges the quota at this figure, and
 # this is the only way the bot ever learns what that figure was.
 EXPECTED_OPEN_PRS="$(field expected_open_prs)"
-MENTION_WRITES="$(field max_mention_writes_per_run 50)"
 DRY_RUN="$(field dry_run false)"
 # Verbose by default, deliberately, while the decision rules are still new: pr.evaluated
 # carries the whole decision record, so a wrong call can be audited from the log without
@@ -162,11 +176,11 @@ ENV_VARS="^@^REPO=${REPO}"
 # The bucket root, with no prefix: the bot puts both the lock and the markers under
 # <owner>/<name> itself, so every job can share one root and nothing per-job has to be
 # kept unique by hand.
-ENV_VARS+="@STATE_DIR=gs://${BUCKET}"
+ENV_VARS+="@STATE_DIR=gs://${BUCKET}${STATE_PREFIX:+/${STATE_PREFIX}}"
 ENV_VARS+="@DRY_RUN=${DRY_RUN}"
 ENV_VARS+="@VERBOSE=${VERBOSE}"
-ENV_VARS+="@MAX_REQUESTS_PER_RUN=${MAX_REQUESTS}"
-ENV_VARS+="@MAX_MENTION_WRITES_PER_RUN=${MENTION_WRITES}"
+ENV_VARS+="@TOOL=${TOOL}"
+ENV_VARS+="$(tool_env_vars)"
 ENV_VARS+="@EXPECTED_OPEN_PRS=${EXPECTED_OPEN_PRS}"
 ENV_VARS+="@LOCK_TTL_MINUTES=${LOCK_TTL}"
 # Set here rather than left to the bot's own default, because it has to sit below
@@ -239,4 +253,4 @@ fi
 # and markers actually land. Printing only the second invites somebody to paste it back into
 # STATE_DIR, which would nest the repository twice.
 echo "${NAME} deployed: ${REPO} on ${SCHEDULE}"
-echo "  STATE_DIR=gs://${BUCKET} (shared root), this job's state under gs://${BUCKET}/${REPO}/"
+echo "  STATE_DIR=gs://${BUCKET}${STATE_PREFIX:+/${STATE_PREFIX}} (shared root), this job's state under gs://${BUCKET}${STATE_PREFIX:+/${STATE_PREFIX}}/${REPO}/"

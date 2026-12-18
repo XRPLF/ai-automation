@@ -22,8 +22,12 @@ Storage bucket between runs. See [State and locking](#state-and-locking).
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `copilot-review-bot.sh`       | The whole application.                                                                                                                 |
 | [`deploy/`](deploy/README.md) | The image, the Cloud Run job, the tick, and the state bucket.                                                                          |
-| [`tests/`](tests/README.md)   | The five suites and the harness they share.                                                                                            |
-| `.dockerignore`               | Pares the image build context down to the two files the Dockerfile copies. It sits here because this directory *is* the build context. |
+| [`tests/`](tests/README.md)   | The three suites for this bot. The harness and the deploy suites are shared, in [`../tests/`](../tests/).                              |
+
+The runtime is shared with the other tools in this repository: logging, GitHub access, state and
+locking, startup, and the prerequisite checks are in [`../lib/`](../lib/README.md), and the image and
+the deploy scripts are in [`../deploy/`](../deploy/README.md). This script holds what is specific to
+Copilot reviews: the decision rules, the mention handling, and the review request.
 
 ## Words used here
 
@@ -828,7 +832,7 @@ state.
 
 **Calls are not points**, and the cost is not derivable from the node count either. The measured
 per-call costs and the fleet-wide ceiling live with the code that consumes them, in [Rate limit
-budget](deploy/README.md#rate-limit-budget). `deploy/rate-budget.sh` does that arithmetic across
+budget](deploy/README.md#rate-limit-budget). `../deploy/rate-budget.sh` does that arithmetic across
 every deployed job and fails the build before the quota is exceeded.
 
 Mutations are spaced by `SLEEP_BETWEEN_MUTATIONS` and capped by `--max-requests`, since GitHub's

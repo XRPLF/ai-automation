@@ -1,0 +1,14 @@
+# The image build context is the repository root, because the image holds the shared lib/
+# as well as a tool. An allow-list, so nothing belonging to another tool, no tests, and no
+# .git is sent to the daemon. It cannot go stale: anything not named here is excluded by
+# construction. A deny-list would have to be kept in step with .gitignore by hand.
+#
+# This governs what is *transferred*, not what ends up in the image: the Dockerfile COPYs
+# named paths, so nothing here can leak into the result. The smoke test in CI checks the
+# image contents.
+#
+# Adding a tool adds its script here.
+*
+!lib/*.sh
+!deploy/entrypoint.sh
+!copilot-review-bot/copilot-review-bot.sh
