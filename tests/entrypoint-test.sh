@@ -175,6 +175,19 @@ assert_eq "it reported the same event" 1 \
     "$(events "${ROOT}/out.log" '.event=="entrypoint.bot_missing"')"
 
 # ===========================================================================
+printf '\n== the bot is found from TOOL, and a missing TOOL is one findable event ==\n'
+RUN_ENV=(BOT= TOOL=some-tool)
+run
+assert_eq "exit status is 2" 2 "${rc}"
+assert_eq "it looked for the tool's bot in the image layout" 1 \
+    "$(events "${ROOT}/out.log" '.event=="entrypoint.bot_missing" and .path=="/app/some-tool/some-tool.sh"')"
+RUN_ENV=(BOT=)
+run
+assert_eq "no BOT and no TOOL is exit 2" 2 "${rc}"
+assert_eq "it reported entrypoint.no_tool" 1 "$(events "${ROOT}/out.log" '.event=="entrypoint.no_tool"')"
+assert_eq "nothing was written to stderr" "" "$(cat "${ROOT}/err.log")"
+
+# ===========================================================================
 printf '\n== the bot exit status is the entrypoint exit status ==\n'
 # exec, not a call, so Cloud Run marks the execution failed on the bot's own code.
 # The runbook alerts on that, so a swallowed non-zero would read as a green no-op.

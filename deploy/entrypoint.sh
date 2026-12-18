@@ -20,7 +20,14 @@
 # come after the flags below, so an argument wins over the job's own setting.
 set -Eeuo pipefail
 
-BOT="${BOT:-/app/copilot-review-bot.sh}"
+# TOOL is set by the image, and names the directory it holds the bot in. Reported as an
+# event like every other refusal, for the same reason the missing-bot check below is.
+if [[ -z "${BOT:-}" && -z "${TOOL:-}" ]]; then
+    printf '{"time":"%s","severity":"ERROR","event":"entrypoint.no_tool","message":"neither BOT nor TOOL is set, so the image cannot tell which bot to run"}\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    exit 2
+fi
+BOT="${BOT:-/app/${TOOL}/${TOOL}.sh}"
 
 # One JSON object per line, on stdout, because that is the bot's own log contract
 # and the deploy runbook filters on it. A bare exec failure would instead print

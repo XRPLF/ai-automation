@@ -29,10 +29,10 @@
 # shellcheck disable=SC2034
 JOB_NAME_MAX_LENGTH=49
 
-# The prefix every job name carries. Load-bearing: every alert filter in deploy/README.md
-# is a prefix match on it, so a job without it would tick, file real review requests, and
-# be invisible to every metric.
-JOB_NAME_PREFIX="copilot-review-bot"
+# The prefix every job name carries is the tool's name, and the caller sets it as
+# JOB_NAME_PREFIX before using anything below. Load-bearing: every alert filter in a tool's
+# deploy/README.md is a prefix match on it, so a job without it would tick, change real pull
+# requests, and be invisible to every metric.
 
 # owner/name -> the Cloud Run job name.
 #

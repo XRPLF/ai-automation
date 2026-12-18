@@ -23,7 +23,7 @@ run](#if-pre-commit-install-refuses-to-run) below.
 Four hooks run on every commit:
 
 | Hook                | Behavior                                                                                    |
-|---------------------|---------------------------------------------------------------------------------------------|
+| ------------------- | ------------------------------------------------------------------------------------------- |
 | `markdownlint-cli2` | Checks Markdown files. Reports only, so you fix the findings by hand.                       |
 | `shfmt`             | Formats shell scripts and rewrites them in place.                                           |
 | A local hook        | Adds `${VAR}` braces around shell variables that are missing them, also rewriting in place. |
@@ -33,16 +33,16 @@ The two hooks that rewrite files also block the commit on the run that made the 
 commit again once they are done.
 
 | Command                                | Scope                         |
-|----------------------------------------|-------------------------------|
+| -------------------------------------- | ----------------------------- |
 | `pre-commit run`                       | The staged files only         |
 | `pre-commit run --all-files`           | Every hook against every file |
 | `pre-commit run <hook_id> --all-files` | One hook against every file   |
 
 Two configuration files carry settings the hooks depend on, and neither is obvious:
 
-* **`.shellcheckrc`** sets `external-sources=true` and `source-path=SCRIPTDIR`. That is what lets a
-  tool's test suites share a `test-lib.sh` without every `source` line reporting SC1091, wherever
-  shellcheck runs from.
+* **`.shellcheckrc`** sets `external-sources=true` and `source-path=SCRIPTDIR`. That is what lets the
+  test suites share a `test-lib.sh`, and the bots source `lib/`, without every `source` line
+  reporting SC1091, wherever shellcheck runs from.
 * **`.markdownlint-cli2.jsonc`** expands its own `globs`, so it reads files nobody passed it,
   gitignored ones included. Its `ignores` list therefore has to be kept in step with the AI tools
   section of `.gitignore`. Add a directory to one and add it to the other.
@@ -103,17 +103,25 @@ every other repository keeps using it.
 
 ## Add a tool
 
-A tool owns one directory and brings everything it needs with it:
+A tool owns one directory and brings everything it needs with it. A polling bot that watches
+repositories reuses the shared runtime in [`lib/`](lib/README.md) and the shared image and deploy
+scripts in [`deploy/`](deploy/README.md), so most of this is small:
 
-1. **One directory** at the repository root, named after the tool.
+1. **One directory** at the repository root, named after the tool, with the script
+   `<tool>/<tool>.sh`. It sets `TOOL_NAME`, sources `lib/`, and holds only what is specific to the
+   tool. [new-contributor-policy](new-contributor-policy/README.md) is the smallest example.
 2. **A README.md** in it, saying what the tool does and how to configure it.
 3. **A `tests/` directory** with its own README, and suites that need no network, no token, and no
-   cloud credentials.
-4. **A `deploy/` directory** with its own README, if the tool runs anywhere but a developer's
-   machine.
-5. **One workflow** in `.github/workflows/`, named after the tool, triggered on one path glob for
-   that directory. Test on every event. Gate anything that reaches production on `push` to `main`.
-6. **A row in the tools table** in [README.md](README.md).
+   cloud credentials. Use the shared harness, `tests/test-lib.sh`.
+4. **A `deploy/` directory** with its own README, a `jobs.json`, and a `tool.conf`, if the tool runs
+   anywhere but a developer's machine. `tool.conf` names the tool's state prefix, its quota costs,
+   and its own environment variables. Give the state a prefix of the tool's name: two tools that
+   watch one repository and share a lock object would each skip the other's runs.
+5. **One workflow** in `.github/workflows/`, named after the tool. It runs the tool's suites, then
+   calls `reusable-tool.yml` for the image. Trigger it on the tool's directory and on `lib/`,
+   `deploy/` and `tests/`. Gate anything that reaches production on `push` to `main`.
+6. **One line in `.dockerignore`** allowing the tool's script into the image build context.
+7. **A row in the tools table** in [README.md](README.md).
 
 Pin every GitHub Action to a commit SHA, not a tag. A job that can reach production mints a cloud
 credential, so a retagged action there is enough to exfiltrate it. Dependabot raises the bumps
@@ -124,4 +132,9 @@ If a tool carries a version, bump it when its behavior changes. copilot-review-b
 reading a log a month from now tells which rules produced it. A documentation or test change does
 not need a bump.
 
-Nothing at the repository root should need editing beyond step 6.
+Nothing at the repository root should need editing beyond steps 6 and 7.
+
+A change to `lib/` or `deploy/` reaches every tool, so run every suite before you push it:
+`copilot-review-bot/tests/*-test.sh`, `new-contributor-policy/tests/*-test.sh`, and
+`tests/*-test.sh`. The `e2e` suite needs `flock`, which macOS does not
+ship.

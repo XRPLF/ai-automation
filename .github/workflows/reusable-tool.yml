@@ -1,0 +1,227 @@
+name: Build, smoke-test, ship and deploy a tool
+
+# The image and deployment half of a tool's workflow, shared by every tool. A tool's own
+# workflow runs its tests, then calls this with its name. Tests are the part that differs.
+#
+# `smoke` runs for every event. `ship` and `deploy` happen only on a push to main, and only
+# after the caller's tests pass, because the caller makes this job depend on them.
+#
+# Actions are pinned to commit SHAs, not tags. `ship` and `deploy` mint a GCP credential and
+# can reach production, so a retagged action there would be enough to exfiltrate it.
+#
+# A reusable workflow cannot hold more permissions than the job that calls it, so the caller
+# grants contents: read and id-token: write. The jobs below ask for exactly what they use.
+on:
+  workflow_call:
+    inputs:
+      tool:
+        description: The tool's directory name, which is also its image and its job-name prefix.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TOOL: ${{ inputs.tool }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # frozen: v7.0.1
+
+      # An equivalent build of the image that ships. `ship` rebuilds from the same
+      # Dockerfile rather than reusing this one, and nothing in it is version-pinned,
+      # so the two builds can carry different tool versions.
+      - name: Build the runtime image
+        run: docker build -f deploy/Dockerfile --build-arg TOOL="${TOOL}" -t "${TOOL}:ci" .
+
+      # The image carries this commit's bot and this commit's shared lib.
+      - name: The image carries this commit's code
+        run: |
+          check() { # <path-in-image> <path-on-disk>
+              in_image="$(docker run --rm --entrypoint sha256sum "${TOOL}:ci" "$1" | cut -d' ' -f1)"
+              on_disk="$(sha256sum "$2" | cut -d' ' -f1)"
+              if [[ "${in_image}" != "${on_disk}" ]]; then
+                  echo "the image carries a different $2: ${in_image} != ${on_disk}" >&2
+                  exit 1
+              fi
+          }
+          check "/app/${TOOL}/${TOOL}.sh" "${TOOL}/${TOOL}.sh"
+          for f in lib/*.sh; do check "/app/${f}" "${f}"; done
+          echo "baked code matches the working tree"
+
+      # Every program the bot needs, proved to run rather than merely be present.
+      # The Dockerfile installs no coreutils or util-linux line, because both are
+      # Priority: required in Debian, so this is the only check on that
+      # assumption. Without it a base-image change that dropped timeout(1) would
+      # ship: a missing timeout only warns, and the bot would then run every gh
+      # call unbounded.
+      - name: Every program the bot needs runs
+        run: |
+          docker run --rm --entrypoint sh "${TOOL}:ci" -c '
+              for b in bash gh jq curl timeout flock date mktemp \
+                       sed grep tr head tail cat cp mv rm dirname uname; do
+                  v="$("${b}" --version 2>&1 | head -1)" || {
+                      echo "cannot run ${b} --version" >&2
+                      exit 1
+                  }
+                  [ -n "${v}" ] || { echo "${b} --version printed nothing" >&2; exit 1; }
+                  printf "  %-8s %s\n" "${b}" "${v}"
+              done'
+
+      # --network none is the point: the real image, with no token, no network
+      # and no GCP. The reason is asserted, not just the event, because the
+      # prerequisite check also fatals with run.fatal and exit 2 - so without it
+      # this passes for an image missing jq, flock and timeout alike.
+      - name: The image refuses to run without credentials
+        run: |
+          out="$(docker run --rm --network none -e REPO=XRPLF/xrpld \
+              "${TOOL}:ci" 2>/dev/null)" && rc=0 || rc=$?
+          printf '%s\n' "${out}"
+          [[ "${rc}" == 2 ]] || { echo "expected exit 2, got ${rc}" >&2; exit 1; }
+          jq -e 'select(.event == "run.fatal" and .reason == "no_credentials")' \
+              <<<"${out}" >/dev/null
+          [[ "$(wc -l <<<"${out}")" == 1 ]] || {
+              echo "expected exactly one event, got: ${out}" >&2
+              exit 1
+          }
+
+      # Only the bot and the shared lib ship. This is what catches a COPY added later that
+      # rakes in the suites, or another tool, along with them.
+      - name: The image holds the tool, the lib and nothing else
+        run: |
+          contents="$(docker run --rm --entrypoint ls "${TOOL}:ci" /app)"
+          expected="$(printf '%s\n' lib "${TOOL}" | sort)"
+          if [[ "${contents}" != "${expected}" ]]; then
+              echo "unexpected contents in /app: ${contents}" >&2
+              exit 1
+          fi
+          lib="$(docker run --rm --entrypoint ls "${TOOL}:ci" /app/lib)"
+          if [[ "${lib}" != "$(cd lib && ls -- *.sh)" ]]; then
+              echo "unexpected contents in /app/lib: ${lib}" >&2
+              exit 1
+          fi
+          echo "/app holds ${TOOL}, lib and nothing else"
+
+  ship:
+    needs: smoke
+    # Pushes to main only. A pull request and a manual dispatch get the tests and
+    # nothing else, so neither can change what is running in production.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Serialized, never cancelled: two pushes building in parallel would leave the
+    # jobs pinned to whichever digest was pushed last rather than the newest commit.
+    concurrency:
+      group: ship-${{ inputs.tool }}
+      cancel-in-progress: false
+    # contents: read is required as well as id-token: write. A job-level permissions
+    # block replaces the workflow-level one rather than adding to it, so every scope
+    # not named here becomes `none` - and actions/checkout cannot clone a private
+    # repository without it.
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation, no stored GCP keys
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+      jobs: ${{ steps.list.outputs.names }}
+    env:
+      TOOL: ${{ inputs.tool }}
+      PROJECT_ID: xrplf-automation
+      REGION: us-central1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # frozen: v7.0.1
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # frozen: v3.0.0
+        with:
+          workload_identity_provider: projects/21551682866/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: deployer@xrplf-automation.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # frozen: v3.0.1
+
+      # Built from the repository root, which is the context both COPY paths in the
+      # Dockerfile are relative to. Uncached and rebuilt every time.
+      #
+      # The digest is published, not the tag. A tag is mutable and nothing in the
+      # Dockerfile is version-pinned, so re-running this workflow on the same commit
+      # overwrites `:<sha>` with different bytes. Pinning the jobs to the digest means
+      # the deployed image cannot change under them. `:latest` is pushed too, for the
+      # one-time bootstrap build in the tool's deploy/README.md; nothing in
+      # production reads it.
+      - name: Build and push the runtime image
+        id: build
+        run: |
+          image_repo="us-central1-docker.pkg.dev/${PROJECT_ID}/images/${TOOL}"
+          gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+          docker build -f deploy/Dockerfile --build-arg TOOL="${TOOL}" \
+              -t "${image_repo}:${GITHUB_SHA}" -t "${image_repo}:latest" .
+          docker push --all-tags "${image_repo}"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' \
+              "${image_repo}:${GITHUB_SHA}")"
+          [[ "${digest}" == *@sha256:* ]] || {
+              echo "could not resolve the pushed digest, got '${digest}'" >&2
+              exit 1
+          }
+          echo "image=${digest}" >> "${GITHUB_OUTPUT}"
+          echo "pinning the jobs to ${digest}"
+
+      # The matrix below is built from this, so adding a repo to jobs.json is the whole
+      # change: no second list to keep in step.
+      - name: List the jobs to deploy
+        id: list
+        run: |
+          names="$(jq -c '[.jobs[].repo]' "${TOOL}/deploy/jobs.json")"
+          echo "names=${names}" >> "${GITHUB_OUTPUT}"
+          echo "deploying: ${names}"
+
+  deploy:
+    needs: ship
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # See the note on ship's permissions block: contents: read is required for the
+    # checkout, because a job-level block replaces the workflow-level one.
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      # One repo per job, so one broken entry must not stop the others reaching
+      # their new image.
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        job: ${{ fromJSON(needs.ship.outputs.jobs) }}
+    concurrency:
+      group: deploy-${{ inputs.tool }}-${{ matrix.job }}
+      cancel-in-progress: false
+    env:
+      TOOL: ${{ inputs.tool }}
+      PROJECT: xrplf-automation
+      REGION: us-central1
+      BUCKET: xrplf-copilot-review-bot-state
+      IMAGE: ${{ needs.ship.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # frozen: v7.0.1
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # frozen: v3.0.0
+        with:
+          workload_identity_provider: projects/21551682866/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: deployer@xrplf-automation.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # frozen: v3.0.1
+
+      # Creates the job and its schedule if they do not exist, updates them if they
+      # do, so jobs.json is the source of truth rather than whatever was last typed at
+      # gcloud. A value changed by hand is corrected here.
+      #
+      # The repository goes through the environment rather than into the command line.
+      # GitHub substitutes ${{ }} as literal text before bash parses it, and double
+      # quotes do not stop command substitution, so a jobs.json value containing $( )
+      # would execute here - in the job that can reach production.
+      - name: Deploy ${{ matrix.job }}
+        env:
+          JOB: ${{ matrix.job }}
+        run: ./deploy/deploy-job.sh "${TOOL}" "${JOB}"

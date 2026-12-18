@@ -19,11 +19,16 @@ on:
       # Everything the tool owns lives in one directory, so this is one glob
       # rather than a list that has to be kept in step with the layout.
       - "copilot-review-bot/**"
-      # Named as well, rather than left to the glob. GitHub does not document whether
+      # What every tool shares. A change here can break this tool, so it is tested here.
+      - "lib/**"
+      - "deploy/**"
+      - "tests/**"
+      # Named as well, rather than left to the globs. GitHub does not document whether
       # `**` matches a leading dot, and a .dockerignore change that skipped CI would
       # be a build-context allow-list that never got built against.
-      - "copilot-review-bot/.dockerignore"
+      - ".dockerignore"
       - ".github/workflows/copilot-review-bot.yml"
+      - ".github/workflows/reusable-tool.yml"
   pull_request:
     paths: *tool_paths
   workflow_dispatch:
@@ -68,13 +73,13 @@ jobs:
           ./copilot-review-bot/tests/copilot-review-bot-gcs-test.sh
 
       - name: Entrypoint tests
-        run: ./copilot-review-bot/tests/entrypoint-test.sh
+        run: ./tests/entrypoint-test.sh
 
       # deploy-job.sh and rate-budget.sh are the only things here that change
       # production, and the `deploy` job below runs them for real against a fake
       # gcloud nowhere else.
       - name: Deploy script tests
-        run: ./copilot-review-bot/tests/deploy-job-test.sh
+        run: ./tests/deploy-job-test.sh
 
       # Before the image is built, not after. The GraphQL quota is per token and
       # shared by every job, so a repo added to jobs.json can push the total over it.
@@ -85,183 +90,15 @@ jobs:
       # image already built and pushed. This step also validates jobs.json, so a bad
       # entry cannot reach `deploy` either.
       - name: Rate limit budget and jobs.json schema
-        run: ./copilot-review-bot/deploy/rate-budget.sh
+        run: ./deploy/fleet-budget.sh
 
-      # An equivalent build of the image that ships. `ship` rebuilds from the same
-      # Dockerfile rather than reusing this one, and nothing in it is version-pinned,
-      # so the two builds can carry different tool versions.
-      - name: Runtime image smoke test
-        run: |
-          docker build -f copilot-review-bot/deploy/Dockerfile \
-              -t copilot-review-bot:ci copilot-review-bot
-
-          # The image carries this commit's bot.
-          in_image="$(docker run --rm --entrypoint sha256sum \
-              copilot-review-bot:ci /app/copilot-review-bot.sh | cut -d' ' -f1)"
-          on_disk="$(sha256sum copilot-review-bot/copilot-review-bot.sh | cut -d' ' -f1)"
-          if [[ "${in_image}" != "${on_disk}" ]]; then
-              echo "the image carries a different bot: ${in_image} != ${on_disk}" >&2
-              exit 1
-          fi
-          echo "baked bot matches the working tree (${on_disk})"
-
-          # Every program the bot needs, proved to run rather than merely be present.
-          # The Dockerfile installs no coreutils or util-linux line, because both are
-          # Priority: required in Debian, so this is the only check on that
-          # assumption. Without it a base-image change that dropped timeout(1) would
-          # ship: a missing timeout only warns, and the bot would then run every gh
-          # call unbounded.
-          docker run --rm --entrypoint sh copilot-review-bot:ci -c '
-              for b in bash gh jq curl timeout flock date mktemp \
-                       sed grep tr head tail cat cp mv rm dirname uname; do
-                  v="$("${b}" --version 2>&1 | head -1)" || {
-                      echo "cannot run ${b} --version" >&2
-                      exit 1
-                  }
-                  [ -n "${v}" ] || { echo "${b} --version printed nothing" >&2; exit 1; }
-                  printf "  %-8s %s\n" "${b}" "${v}"
-              done'
-
-          # --network none is the point: the real image, with no token, no network
-          # and no GCP. The reason is asserted, not just the event, because the
-          # prerequisite check also fatals with run.fatal and exit 2 - so without it
-          # this passes for an image missing jq, flock and timeout alike.
-          out="$(docker run --rm --network none -e REPO=XRPLF/xrpld \
-              copilot-review-bot:ci 2>/dev/null)" && rc=0 || rc=$?
-          printf '%s\n' "${out}"
-          [[ "${rc}" == 2 ]] || { echo "expected exit 2, got ${rc}" >&2; exit 1; }
-          jq -e 'select(.event == "run.fatal" and .reason == "no_credentials")' \
-              <<<"${out}" >/dev/null
-          [[ "$(wc -l <<<"${out}")" == 1 ]] || {
-              echo "expected exactly one event, got: ${out}" >&2
-              exit 1
-          }
-
-          # Only the bot ships. The build context is the whole tool directory, tests
-          # included, so this is what catches a COPY added later that rakes in the
-          # suites, or the whole directory, along with it.
-          contents="$(docker run --rm --entrypoint ls copilot-review-bot:ci /app)"
-          if [[ "${contents}" != "copilot-review-bot.sh" ]]; then
-              echo "unexpected contents in /app: ${contents}" >&2
-              exit 1
-          fi
-          echo "/app holds the bot and nothing else"
-
-  ship:
+  # Build the image, smoke-test it, and on a push to main ship it and deploy the jobs. The
+  # same steps for every tool, so they live in reusable-tool.yml.
+  image:
     needs: test
-    # Pushes to main only. A pull request and a manual dispatch get the tests and
-    # nothing else, so neither can change what is running in production.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Serialized, never cancelled: two pushes building in parallel would leave the
-    # jobs pinned to whichever digest was pushed last rather than the newest commit.
-    concurrency:
-      group: ship-copilot-review-bot
-      cancel-in-progress: false
-    # contents: read is required as well as id-token: write. A job-level permissions
-    # block replaces the workflow-level one rather than adding to it, so every scope
-    # not named here becomes `none` - and actions/checkout cannot clone a private
-    # repository without it.
-    permissions:
-      contents: read
-      id-token: write # Workload Identity Federation, no stored GCP keys
-    outputs:
-      image: ${{ steps.build.outputs.image }}
-      jobs: ${{ steps.list.outputs.names }}
-    env:
-      PROJECT_ID: xrplf-automation
-      REGION: us-central1
-      IMAGE_REPO: us-central1-docker.pkg.dev/xrplf-automation/images/copilot-review-bot
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # frozen: v7.0.1
-
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # frozen: v3.0.0
-        with:
-          workload_identity_provider: projects/21551682866/locations/global/workloadIdentityPools/github/providers/github-oidc
-          service_account: deployer@xrplf-automation.iam.gserviceaccount.com
-
-      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # frozen: v3.0.1
-
-      # Built from copilot-review-bot/, the tool's own directory, which is the context
-      # both COPY paths in the Dockerfile are relative to. Uncached and rebuilt every
-      # time.
-      #
-      # The digest is published, not the tag. A tag is mutable and nothing in the
-      # Dockerfile is version-pinned, so re-running this workflow on the same commit
-      # overwrites `:<sha>` with different bytes. Pinning the jobs to the digest means
-      # the deployed image cannot change under them. `:latest` is pushed too, for the
-      # one-time bootstrap build in copilot-review-bot/deploy/README.md; nothing in
-      # production reads it.
-      - name: Build and push the runtime image
-        id: build
-        run: |
-          gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
-          docker build -f copilot-review-bot/deploy/Dockerfile \
-              -t "${IMAGE_REPO}:${GITHUB_SHA}" -t "${IMAGE_REPO}:latest" \
-              copilot-review-bot
-          docker push --all-tags "${IMAGE_REPO}"
-          digest="$(docker inspect --format '{{index .RepoDigests 0}}' \
-              "${IMAGE_REPO}:${GITHUB_SHA}")"
-          [[ "${digest}" == *@sha256:* ]] || {
-              echo "could not resolve the pushed digest, got '${digest}'" >&2
-              exit 1
-          }
-          echo "image=${digest}" >> "${GITHUB_OUTPUT}"
-          echo "pinning the jobs to ${digest}"
-
-      # The matrix below is built from this, so adding a repo to jobs.json is the whole
-      # change: no second list to keep in step.
-      - name: List the jobs to deploy
-        id: list
-        run: |
-          names="$(jq -c '[.jobs[].repo]' copilot-review-bot/deploy/jobs.json)"
-          echo "names=${names}" >> "${GITHUB_OUTPUT}"
-          echo "deploying: ${names}"
-
-  deploy:
-    needs: ship
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # See the note on ship's permissions block: contents: read is required for the
-    # checkout, because a job-level block replaces the workflow-level one.
     permissions:
       contents: read
       id-token: write
-    strategy:
-      # One repo per job, so one broken entry must not stop the others reaching
-      # their new image.
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        job: ${{ fromJSON(needs.ship.outputs.jobs) }}
-    concurrency:
-      group: deploy-${{ matrix.job }}
-      cancel-in-progress: false
-    env:
-      PROJECT: xrplf-automation
-      REGION: us-central1
-      BUCKET: xrplf-copilot-review-bot-state
-      IMAGE: ${{ needs.ship.outputs.image }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # frozen: v7.0.1
-
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # frozen: v3.0.0
-        with:
-          workload_identity_provider: projects/21551682866/locations/global/workloadIdentityPools/github/providers/github-oidc
-          service_account: deployer@xrplf-automation.iam.gserviceaccount.com
-
-      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # frozen: v3.0.1
-
-      # Creates the job and its schedule if they do not exist, updates them if they
-      # do, so jobs.json is the source of truth rather than whatever was last typed at
-      # gcloud. A value changed by hand is corrected here.
-      #
-      # The repository goes through the environment rather than into the command line.
-      # GitHub substitutes ${{ }} as literal text before bash parses it, and double
-      # quotes do not stop command substitution, so a jobs.json value containing $( )
-      # would execute here - in the job that can reach production.
-      - name: Deploy ${{ matrix.job }}
-        env:
-          JOB: ${{ matrix.job }}
-        run: ./copilot-review-bot/deploy/deploy-job.sh "${JOB}"
+    uses: ./.github/workflows/reusable-tool.yml
+    with:
+      tool: copilot-review-bot

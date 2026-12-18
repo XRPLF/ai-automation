@@ -17,8 +17,8 @@
 set -uo pipefail
 
 SUITE_DIR="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=test-lib.sh
-. "${SUITE_DIR}/test-lib.sh"
+# shellcheck source=../../tests/test-lib.sh
+. "${SUITE_DIR}/../../tests/test-lib.sh"
 
 BOT="$(resolve_bot "${SUITE_DIR}/.." "${1:-}")"
 require_tools jq flock

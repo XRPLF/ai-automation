@@ -69,7 +69,9 @@ assert_contains() { # <what> <needle> <haystack>
 # first argument is the directory holding the bot, which is the tool directory rather
 # than the suite's own: the suites live one level down, in tests/.
 resolve_bot() { # <tool-dir> [override-path]
-    local b="${2:-$1/copilot-review-bot.sh}"
+    local d
+    d="$(cd "$1" && pwd)"
+    local b="${2:-${d}/$(basename "${d}").sh}"
     [[ -x "${b}" ]] || {
         echo "cannot execute ${b}" >&2
         exit 2
