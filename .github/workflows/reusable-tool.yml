@@ -101,7 +101,7 @@ jobs:
               exit 1
           fi
           lib="$(docker run --rm --entrypoint ls "${TOOL}:ci" /app/lib)"
-          if [[ "${lib}" != "$(ls lib)" ]]; then
+          if [[ "${lib}" != "$(cd lib && ls -- *.sh)" ]]; then
               echo "unexpected contents in /app/lib: ${lib}" >&2
               exit 1
           fi
