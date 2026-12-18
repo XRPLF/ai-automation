@@ -34,6 +34,7 @@ keep up with it.
 | Tool                   | What it does                                                                                                                                                                                                                                                                                                                                | Read next                                                            |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | copilot-review-bot     | Uses the `@xrplf-bot` account to request a GitHub Copilot review on a PR, but only when one is due. It waits for Copilot's earlier review threads to be resolved, and for a commit that is demonstrably new work. It runs as one Cloud Run job per watched repository, polling periodically, and keeps its state in a Cloud Storage bucket. | [copilot-review-bot/README.md](copilot-review-bot/README.md)         |
+| new-contributor-policy | Closes open PRs from new contributors (fewer than 5 merged PRs) that change 100 lines or more, or that go over 3 open PRs. A maintainer waives it with the `policy-exempt` label. It comments once, and an author can reopen the PR after a fix. It runs as one Cloud Run job per watched repository, in dry-run mode until you turn it on. | [new-contributor-policy/README.md](new-contributor-policy/README.md) |
 
 ## Where to start
 
@@ -68,7 +69,7 @@ One workflow per tool, named after it, so the list stays readable as more tools 
   repository-wide rather than tied to one tool, so it carries no prefix, and it means CI and a
   developer's own hooks cannot drift apart. See
   [CONTRIBUTING.md](CONTRIBUTING.md#install-the-hooks).
-* **`copilot-review-bot.yml`** is the tool's pipeline. The
+* **`copilot-review-bot.yml`** and **`new-contributor-policy.yml`** are each tool's pipeline. The
   `test` job runs that tool's suites and the shared deploy suites on every event that touches the
   tool or anything shared, validates every tool's `deploy/jobs.json`, and checks that all the tools
   together fit in GitHub's hourly API quota. The `image` job then calls the shared workflow below.

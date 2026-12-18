@@ -12,3 +12,4 @@
 !lib/*.sh
 !deploy/entrypoint.sh
 !copilot-review-bot/copilot-review-bot.sh
+!new-contributor-policy/new-contributor-policy.sh

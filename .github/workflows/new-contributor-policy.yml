@@ -1,0 +1,63 @@
+name: new-contributor-policy
+
+# Test, build, deploy: the same shape as copilot-review-bot.yml. Tests run for every event;
+# the image is built and smoke-tested for every event too, and shipped and deployed only on a
+# push to main after the tests pass. The image and deployment steps are shared, in
+# reusable-tool.yml.
+#
+# Repo-wide linting lives in pre-commit.yml.
+on:
+  push:
+    branches: [main]
+    paths: &tool_paths
+      - "new-contributor-policy/**"
+      # What every tool shares. A change here can break this tool, so it is tested here.
+      - "lib/**"
+      - "deploy/**"
+      - "tests/**"
+      - ".dockerignore"
+      - ".github/workflows/new-contributor-policy.yml"
+      - ".github/workflows/reusable-tool.yml"
+  pull_request:
+    paths: *tool_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # frozen: v7.0.1
+
+      # ubuntu-latest already has bash 5, jq, curl and flock. The suite needs no token, no
+      # network and no bucket, so nothing else is set up.
+      - name: Record tool versions
+        run: |
+          bash --version | head -1
+          jq --version
+
+      - name: Policy tests
+        run: ./new-contributor-policy/tests/new-contributor-policy-test.sh
+
+      - name: Entrypoint tests
+        run: ./tests/entrypoint-test.sh
+
+      - name: Deploy script tests
+        run: ./tests/deploy-job-test.sh
+
+      # Before the image is built, and across every tool, because the GraphQL quota is per
+      # account. This step also validates each tool's jobs.json.
+      - name: Rate limit budget and jobs.json schema
+        run: ./deploy/fleet-budget.sh
+
+  image:
+    needs: test
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/reusable-tool.yml
+    with:
+      tool: new-contributor-policy

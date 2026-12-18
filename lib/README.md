@@ -28,7 +28,8 @@ never executed, and a bot sources them in the order below.
    and loads the state.
 5. Read GitHub, act, call `marker_write` for anything it must not repeat, then call `state_save`.
 
-[copilot-review-bot](../copilot-review-bot/copilot-review-bot.sh) is the example.
+The two bots that exist are the examples: [copilot-review-bot](../copilot-review-bot/copilot-review-bot.sh)
+and [new-contributor-policy](../new-contributor-policy/new-contributor-policy.sh).
 
 ## Hooks
 
@@ -49,7 +50,8 @@ adds them to each event.
 
 State is a table of markers, `MARKER_HEAD` and `MARKER_AT`, keyed by `<owner>/<name>#<pr>`. A
 marker holds one value for a PR and the time it was written. What the value means is the bot's own:
-copilot-review-bot stores the head commit it requested a review for.
+copilot-review-bot stores the head commit it requested a review for, and new-contributor-policy
+stores the head commit and the limits it commented about.
 
 ## Changing this code
 

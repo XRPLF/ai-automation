@@ -1,0 +1,11 @@
+{
+  "jobs": [
+    {
+      "repo": "XRPLF/xrpld",
+      "ticks_per_hour": 3,
+      "expected_open_prs": 300,
+      "max_requests_per_run": 10,
+      "dry_run": true
+    }
+  ]
+}

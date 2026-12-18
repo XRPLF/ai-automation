@@ -33,7 +33,7 @@ Build from the repository root. The root `.dockerignore` lists the files the bui
 new tool adds its script there.
 
 ```bash
-docker build -f deploy/Dockerfile --build-arg TOOL=copilot-review-bot -t copilot-review-bot .
+docker build -f deploy/Dockerfile --build-arg TOOL=new-contributor-policy -t new-contributor-policy .
 ```
 
 ## The shared quota

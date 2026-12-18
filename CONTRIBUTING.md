@@ -109,7 +109,7 @@ scripts in [`deploy/`](deploy/README.md), so most of this is small:
 
 1. **One directory** at the repository root, named after the tool, with the script
    `<tool>/<tool>.sh`. It sets `TOOL_NAME`, sources `lib/`, and holds only what is specific to the
-   tool. [copilot-review-bot](copilot-review-bot/copilot-review-bot.sh) is the example.
+   tool. [new-contributor-policy](new-contributor-policy/README.md) is the smallest example.
 2. **A README.md** in it, saying what the tool does and how to configure it.
 3. **A `tests/` directory** with its own README, and suites that need no network, no token, and no
    cloud credentials. Use the shared harness, `tests/test-lib.sh`.
@@ -135,5 +135,6 @@ not need a bump.
 Nothing at the repository root should need editing beyond steps 6 and 7.
 
 A change to `lib/` or `deploy/` reaches every tool, so run every suite before you push it:
-`copilot-review-bot/tests/*-test.sh` and `tests/*-test.sh`. The `e2e` suite needs `flock`, which
-macOS does not ship.
+`copilot-review-bot/tests/*-test.sh`, `new-contributor-policy/tests/*-test.sh`, and
+`tests/*-test.sh`. The `e2e` suite needs `flock`, which macOS does not
+ship.
